@@ -44,7 +44,17 @@ features = [c for c in tmp.columns if c != "y"]
 
 model = GradientBoostingRegressor(random_state=42)
 model.fit(train_ml[features], train_ml["y"])
-gb_pred = pd.Series(model.predict(test_ml[features]), index=test_ml.index)
+
+# Forecast recursively: each prediction feeds the next day's lags, so the model
+# never sees actual demand from the test period. SARIMA is scored the same way.
+history = train.copy()
+preds = []
+for date in test_ml.index:
+    row = {f"lag_{lag}": history.iloc[-lag] for lag in [1, 7, 14, 28]}
+    row["dow"], row["month"] = date.dayofweek, date.month
+    preds.append(model.predict(pd.DataFrame([row])[features])[0])
+    history.loc[date] = preds[-1]
+gb_pred = pd.Series(preds, index=test_ml.index)
 
 eval_test = test.loc[gb_pred.index]
 baseline_eval = baseline_pred.loc[eval_test.index]
